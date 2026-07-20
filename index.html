@@ -1,148 +1,215 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>JSON Scrape Merger</title>
-    <style>
-        body { font-family: system-ui, -apple-system, sans-serif; background-color: #f4f4f9; color: #333; max-width: 800px; margin: 40px auto; padding: 20px; }
-        .card { background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
-        h1 { margin-top: 0; color: #111; }
-        .form-group { margin-bottom: 20px; }
-        label { display: block; font-weight: bold; margin-bottom: 8px; font-size: 0.9em; }
-        input[type="text"] { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; }
-        input[type="file"] { display: block; margin-top: 10px; }
-        button { background-color: #0066cc; color: white; border: none; padding: 12px 24px; font-size: 1em; border-radius: 6px; cursor: pointer; transition: background 0.2s; }
-        button:hover { background-color: #0052a3; }
-        #results { margin-top: 30px; display: none; padding-top: 20px; border-top: 1px solid #eee; }
-        .metric { font-size: 1.1em; margin: 10px 0; }
-        .download-links { margin-top: 20px; display: flex; gap: 15px; }
-        .btn-download { background-color: #28a745; color: white; text-decoration: none; padding: 10px 20px; border-radius: 6px; display: inline-block; }
-        .btn-warning { background-color: #ffc107; color: #333; }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PIBK Data Merger & Validator</title>
+  <style>
+    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f0f2f5; color: #333; margin: 0; padding: 40px; }
+    .container { max-width: 800px; margin: 0 auto; background: #fff; padding: 30px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+    h2 { color: #1a365d; margin-top: 0; border-bottom: 2px solid #e2e8f0; padding-bottom: 10px; }
+    
+    .upload-area { 
+      border: 2px dashed #cbd5e0; padding: 40px 20px; text-align: center; 
+      border-radius: 8px; margin: 20px 0; background: #f8fafc; transition: all 0.2s;
+    }
+    .upload-area.dragover { border-color: #3182ce; background: #ebf8ff; }
+    .upload-area p { margin: 0 0 15px 0; font-size: 16px; color: #4a5568; }
+    
+    input[type="file"] { display: none; }
+    .btn { 
+      background: #3182ce; color: #fff; border: none; padding: 10px 24px; 
+      font-size: 14px; border-radius: 6px; cursor: pointer; font-weight: bold; transition: background 0.2s;
+    }
+    .btn:hover { background: #2b6cb0; }
+    .btn:disabled { background: #a0aec0; cursor: not-allowed; }
+    .btn-success { background: #38a169; margin-top: 15px; }
+    .btn-success:hover { background: #2f855a; }
+
+    .console { 
+      background: #2d3748; color: #48bb78; padding: 15px; border-radius: 6px; 
+      font-family: monospace; height: 250px; overflow-y: auto; white-space: pre-wrap; font-size: 13px;
+    }
+    .error { color: #fc8181; }
+    .warning { color: #f6e05e; }
+    .hidden { display: none; }
+  </style>
 </head>
 <body>
 
-<div class="card">
-    <h1>Data Merger & Validator</h1>
-    
-    <div class="form-group">
-        <label for="uniqueKey">Unique Key (Used to remove duplicates)</label>
-        <input type="text" id="uniqueKey" value="url" placeholder="e.g., url, id, sku">
-    </div>
+<div class="container">
+  <h2>PIBK Data Processor</h2>
+  
+  <div class="upload-area" id="dropZone">
+    <p>Drag & Drop your scattered JSON files here</p>
+    <p>— OR —</p>
+    <label for="fileInput" class="btn">Select JSON Files</label>
+    <input type="file" id="fileInput" multiple accept=".json">
+  </div>
 
-    <div class="form-group">
-        <label for="requiredFields">Required Fields (Comma separated)</label>
-        <input type="text" id="requiredFields" value="title, price, description" placeholder="e.g., title, price, description">
-    </div>
-
-    <div class="form-group">
-        <label>Select your JSON files</label>
-        <input type="file" id="fileInput" multiple accept=".json">
-    </div>
-
-    <button onclick="processFiles()">Process Files</button>
-
-    <div id="results">
-        <h2>Processing Complete</h2>
-        <div class="metric">📁 Files read: <span id="fileCount">0</span></div>
-        <div class="metric">✅ Unique records: <span id="recordCount">0</span></div>
-        <div class="metric">⚠️ Records missing data: <span id="missingCount">0</span></div>
-        
-        <div class="download-links" id="downloadArea">
-            <!-- Download buttons will be injected here via JavaScript -->
-        </div>
-    </div>
+  <div class="console" id="logConsole">System Ready. Waiting for files...</div>
+  
+  <button id="downloadBtn" class="btn btn-success hidden">Download Master JSON</button>
 </div>
 
 <script>
-async function processFiles() {
-    const fileInput = document.getElementById('fileInput');
-    const uniqueKey = document.getElementById('uniqueKey').value.trim();
-    const requiredFields = document.getElementById('requiredFields').value.split(',').map(f => f.trim());
+  const fileInput = document.getElementById('fileInput');
+  const dropZone = document.getElementById('dropZone');
+  const logConsole = document.getElementById('logConsole');
+  const downloadBtn = document.getElementById('downloadBtn');
+  
+  let finalDataset = [];
+
+  // --- UI Event Listeners ---
+  fileInput.addEventListener('change', handleFiles);
+  dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+  dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    handleFiles({ target: { files: e.dataTransfer.files } });
+  });
+
+  downloadBtn.addEventListener('click', downloadMasterFile);
+
+  // --- Core Processing Logic ---
+  async function handleFiles(event) {
+    const files = event.target.files;
+    if (files.length === 0) return;
+
+    log("=========================================");
+    log(`Processing ${files.length} file(s)...`);
+    downloadBtn.classList.add('hidden');
     
-    if (fileInput.files.length === 0) {
-        alert("Please select at least one JSON file.");
-        return;
-    }
+    let combinedData = [];
 
-    let combinedMap = new Map();
-    let missingReport = [];
-    let fileCount = 0;
-
-    // 1. Read and Deduplicate
-    for (let file of fileInput.files) {
-        fileCount++;
-        try {
-            const text = await file.text();
-            let data = JSON.parse(text);
-            
-            // Handle both single objects and arrays of objects
-            if (!Array.isArray(data)) data = [data];
-
-            for (let item of data) {
-                let id = item[uniqueKey];
-                if (id !== undefined && id !== null) {
-                    combinedMap.set(id, item); // Overwrites duplicates automatically
-                }
-            }
-        } catch (e) {
-            console.error(`Error parsing ${file.name}:`, e);
-            alert(`Could not parse ${file.name}. Ensure it is valid JSON.`);
-        }
-    }
-
-    const finalDataset = Array.from(combinedMap.values());
-
-    // 2. Audit for Missing Data
-    for (let item of finalDataset) {
-        let missing = [];
-        for (let field of requiredFields) {
-            if (!item.hasOwnProperty(field) || item[field] === null || item[field] === "" || (Array.isArray(item[field]) && item[field].length === 0)) {
-                missing.push(field);
-            }
-        }
+    // 1. Read all files
+    for (const file of files) {
+      try {
+        const text = await readFileAsync(file);
+        const jsonData = JSON.parse(text);
         
-        if (missing.length > 0) {
-            missingReport.push({
-                identifier: item[uniqueKey] || "Unknown ID",
-                missing_fields: missing
-            });
+        if (Array.isArray(jsonData)) {
+          combinedData = combinedData.concat(jsonData);
+          log(`✓ Loaded: ${file.name} (${jsonData.length} records)`);
+        } else {
+          log(`✗ Skipped: ${file.name} (Not a valid JSON array)`, 'error');
         }
+      } catch (err) {
+        log(`✗ Error parsing ${file.name}: ${err.message}`, 'error');
+      }
     }
 
-    // 3. Update UI
-    document.getElementById('fileCount').textContent = fileCount;
-    document.getElementById('recordCount').textContent = finalDataset.length;
-    document.getElementById('missingCount').textContent = missingReport.length;
+    if (combinedData.length === 0) {
+      log("No valid data found to process.", "error");
+      return;
+    }
+
+    // 2. Deduplicate based on "ID PIBK"
+    log(`\nTotal records combined: ${combinedData.length}`);
+    const uniqueMap = new Map();
+    let duplicateCount = 0;
+
+    combinedData.forEach(item => {
+      const id = item["ID PIBK"];
+      if (!id || id === "-") {
+        // If there's no ID, we still keep it but use a random key so it doesn't overwrite others
+        uniqueMap.set(Math.random().toString(36), item);
+      } else if (uniqueMap.has(id)) {
+        duplicateCount++;
+      } else {
+        uniqueMap.set(id, item);
+      }
+    });
+
+    finalDataset = Array.from(uniqueMap.values());
+    log(`Removed ${duplicateCount} exact duplicates.`);
+    log(`Final clean record count: ${finalDataset.length}`);
+
+    // 3. Find Missing / Gap IDs
+    analyzeGaps(finalDataset);
+
+    // Show download button
+    downloadBtn.classList.remove('hidden');
+    log("\nProcessing Complete! Ready to download.");
+  }
+
+  // --- Gap Analysis Logic ---
+  function analyzeGaps(data) {
+    // Extract only valid numeric IDs
+    const numericIds = data
+      .map(item => parseInt(item["ID PIBK"]))
+      .filter(id => !isNaN(id));
+
+    if (numericIds.length < 2) return;
+
+    // Sort ascending
+    numericIds.sort((a, b) => a - b);
     
-    // 4. Generate Downloads
-    const downloadArea = document.getElementById('downloadArea');
-    downloadArea.innerHTML = ''; // Clear previous links
+    const minId = numericIds[0];
+    const maxId = numericIds[numericIds.length - 1];
+    const idSet = new Set(numericIds);
+    const missingIds = [];
 
-    downloadArea.appendChild(createDownloadBtn('master_data.json', finalDataset, 'btn-download', 'Download Master JSON'));
-
-    if (missingReport.length > 0) {
-        downloadArea.appendChild(createDownloadBtn('missing_data_report.json', missingReport, 'btn-download btn-warning', 'Download Missing Data Report'));
+    // Check every sequence integer between min and max
+    for (let i = minId; i <= maxId; i++) {
+      if (!idSet.has(i)) {
+        missingIds.push(i);
+      }
     }
 
-    document.getElementById('results').style.display = 'block';
-}
+    log(`\n--- Sequence Analysis ---`);
+    log(`Lowest ID: ${minId} | Highest ID: ${maxId}`);
+    
+    if (missingIds.length === 0) {
+      log(`Perfect sequence. No missing IDs found in this range.`);
+    } else {
+      log(`⚠️ Found ${missingIds.length} missing ID(s) in sequence!`, 'warning');
+      
+      // If there are too many, just show a sample to avoid freezing the browser console
+      if (missingIds.length > 50) {
+        log(`Missing IDs (First 50): ${missingIds.slice(0, 50).join(', ')} ...`, 'warning');
+      } else {
+        log(`Missing IDs: ${missingIds.join(', ')}`, 'warning');
+      }
+    }
+  }
 
-// Helper function to create download links using Blob URLs
-function createDownloadBtn(filename, dataObj, className, text) {
-    const jsonString = JSON.stringify(dataObj, null, 4);
+  // --- Helper Functions ---
+  function readFileAsync(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsText(file);
+    });
+  }
+
+  function downloadMasterFile() {
+    const jsonString = JSON.stringify(finalDataset, null, 2);
     const blob = new Blob([jsonString], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.className = className;
-    a.textContent = text;
-    return a;
-}
-</script>
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", "Master_PIBK_Data.json");
+    document.body.appendChild(link);
+    link.click();
+    
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    log(`\nFile downloaded: Master_PIBK_Data.json`);
+  }
 
+  function log(message, type = 'normal') {
+    const p = document.createElement('div');
+    p.textContent = message;
+    if (type === 'error') p.className = 'error';
+    if (type === 'warning') p.className = 'warning';
+    
+    logConsole.appendChild(p);
+    logConsole.scrollTop = logConsole.scrollHeight; // Auto-scroll to bottom
+  }
+</script>
 </body>
 </html>
