@@ -22,9 +22,10 @@
       font-size: 14px; border-radius: 6px; cursor: pointer; font-weight: bold; transition: background 0.2s;
     }
     .btn:hover { background: #2b6cb0; }
-    .btn:disabled { background: #a0aec0; cursor: not-allowed; }
     .btn-success { background: #38a169; margin-top: 15px; }
     .btn-success:hover { background: #2f855a; }
+    .btn-warning { background: #ed8936; margin-top: 15px; margin-left: 10px; }
+    .btn-warning:hover { background: #dd6b20; }
 
     .console { 
       background: #2d3748; color: #48bb78; padding: 15px; border-radius: 6px; 
@@ -49,7 +50,10 @@
 
   <div class="console" id="logConsole">System Ready. Waiting for files...</div>
   
-  <button id="downloadBtn" class="btn btn-success hidden">Download Master JSON</button>
+  <div>
+    <button id="downloadBtn" class="btn btn-success hidden">Download Master JSON</button>
+    <button id="downloadMissingBtn" class="btn btn-warning hidden">Download Missing IDs JSON</button>
+  </div>
 </div>
 
 <script>
@@ -57,8 +61,10 @@
   const dropZone = document.getElementById('dropZone');
   const logConsole = document.getElementById('logConsole');
   const downloadBtn = document.getElementById('downloadBtn');
+  const downloadMissingBtn = document.getElementById('downloadMissingBtn');
   
   let finalDataset = [];
+  let missingIdsList = [];
 
   // --- UI Event Listeners ---
   fileInput.addEventListener('change', handleFiles);
@@ -71,6 +77,7 @@
   });
 
   downloadBtn.addEventListener('click', downloadMasterFile);
+  downloadMissingBtn.addEventListener('click', downloadMissingFile);
 
   // --- Core Processing Logic ---
   async function handleFiles(event) {
@@ -79,8 +86,11 @@
 
     log("=========================================");
     log(`Processing ${files.length} file(s)...`);
-    downloadBtn.classList.add('hidden');
     
+    // Reset buttons and state
+    downloadBtn.classList.add('hidden');
+    downloadMissingBtn.classList.add('hidden');
+    missingIdsList = [];
     let combinedData = [];
 
     // 1. Read all files
@@ -113,7 +123,6 @@
     combinedData.forEach(item => {
       const id = item["ID PIBK"];
       if (!id || id === "-") {
-        // If there's no ID, we still keep it but use a random key so it doesn't overwrite others
         uniqueMap.set(Math.random().toString(36), item);
       } else if (uniqueMap.has(id)) {
         duplicateCount++;
@@ -129,48 +138,47 @@
     // 3. Find Missing / Gap IDs
     analyzeGaps(finalDataset);
 
-    // Show download button
+    // Show Master download button
     downloadBtn.classList.remove('hidden');
     log("\nProcessing Complete! Ready to download.");
   }
 
   // --- Gap Analysis Logic ---
   function analyzeGaps(data) {
-    // Extract only valid numeric IDs
     const numericIds = data
       .map(item => parseInt(item["ID PIBK"]))
       .filter(id => !isNaN(id));
 
     if (numericIds.length < 2) return;
 
-    // Sort ascending
     numericIds.sort((a, b) => a - b);
     
     const minId = numericIds[0];
     const maxId = numericIds[numericIds.length - 1];
     const idSet = new Set(numericIds);
-    const missingIds = [];
+    missingIdsList = [];
 
-    // Check every sequence integer between min and max
     for (let i = minId; i <= maxId; i++) {
       if (!idSet.has(i)) {
-        missingIds.push(i);
+        missingIdsList.push(i);
       }
     }
 
     log(`\n--- Sequence Analysis ---`);
     log(`Lowest ID: ${minId} | Highest ID: ${maxId}`);
     
-    if (missingIds.length === 0) {
+    if (missingIdsList.length === 0) {
       log(`Perfect sequence. No missing IDs found in this range.`);
     } else {
-      log(`⚠️ Found ${missingIds.length} missing ID(s) in sequence!`, 'warning');
+      log(`⚠️ Found ${missingIdsList.length} missing ID(s) in sequence!`, 'warning');
       
-      // If there are too many, just show a sample to avoid freezing the browser console
-      if (missingIds.length > 50) {
-        log(`Missing IDs (First 50): ${missingIds.slice(0, 50).join(', ')} ...`, 'warning');
+      // Show Missing IDs download button
+      downloadMissingBtn.classList.remove('hidden');
+
+      if (missingIdsList.length > 50) {
+        log(`Missing IDs (First 50): ${missingIdsList.slice(0, 50).join(', ')} ...`, 'warning');
       } else {
-        log(`Missing IDs: ${missingIds.join(', ')}`, 'warning');
+        log(`Missing IDs: ${missingIdsList.join(', ')}`, 'warning');
       }
     }
   }
@@ -201,6 +209,28 @@
     log(`\nFile downloaded: Master_PIBK_Data.json`);
   }
 
+  function downloadMissingFile() {
+    // Structure the missing IDs into a clean JSON format
+    const outputData = {
+      "Total_Missing": missingIdsList.length,
+      "Missing_ID_PIBK": missingIdsList
+    };
+
+    const jsonString = JSON.stringify(outputData, null, 2);
+    const blob = new Blob([jsonString], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", "Missing_PIBK_IDs.json");
+    document.body.appendChild(link);
+    link.click();
+    
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    log(`\nFile downloaded: Missing_PIBK_IDs.json`);
+  }
+
   function log(message, type = 'normal') {
     const p = document.createElement('div');
     p.textContent = message;
@@ -208,7 +238,7 @@
     if (type === 'warning') p.className = 'warning';
     
     logConsole.appendChild(p);
-    logConsole.scrollTop = logConsole.scrollHeight; // Auto-scroll to bottom
+    logConsole.scrollTop = logConsole.scrollHeight;
   }
 </script>
 </body>
